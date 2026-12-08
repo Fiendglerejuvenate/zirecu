@@ -1,0 +1,5 @@
+{
+  "schema": "pip_audit_allowlist/1",
+  "about": "Reviewed exceptions to the pip-audit gate (scripts/ci/pip_audit_gate.py, tests.yml `audit`). Each entry: id (the advisory id or any alias, e.g. a CVE), package, reason (why it does not apply here or cannot be fixed yet), expires (YYYY-MM-DD, at most 180 days ahead). An expired or malformed entry fails the gate; the fix is a pin bump or a renewed, re-reasoned entry.",
+  "entries": []
+}

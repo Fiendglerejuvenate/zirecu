@@ -1,0 +1,237 @@
+<!-- 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh -->
+{# Shared page components. Every chart: role="img" container with an accessible
+   name, a JSON spec (never executed) and a server-rendered table behind it. #}
+
+{# chain (tier 0.2): what the panel's numbers are read off, as its data-chain
+   attribute: chain keys (app.chain_of_key: 'surface:2026-10-30', 'fit:2026-10-29'),
+   'parts' (its chain-derived numbers sit in rows or lines with keys of their own) or
+   'none'. test_dashboard.py requires it on every panel. Keys give the panel a source
+   line per chain (app.key_feet: 'Chain: Cboe', 'quotes at …'); src overrides that line
+   with its own parts, set like the page's chain badge; foot=False leaves it out where
+   the panel's text names the chain already. #}
+{# β's chains as the pages state them (tier 0.2): an aggregate over chains declares the
+   chains it is taken over (data-chain-over; each named in a row of Research's
+   #beta-chains, which data-chain-over-at points to), and the first later chain is
+   named by its own key where no row names it (named=true, the Corrections page) #}
+{% macro beta_src(be, beta_txt, at) -%}
+{%- if be -%}<span data-chain-over="{{ be.est_keys }}" data-chain-over-at="{{ at }}">{{ beta_txt }} = mean of {{ be.n_db }} DB chain{{ 's' if be.n_db != 1 else '' }} and {{ be.n_live }} live capture{{ 's' if be.n_live != 1 else '' }} ({{ be.lo|fmt('.2f') }}–{{ be.hi|fmt('.2f') }})</span>
+{%- else -%}{{ beta_txt }}{%- endif -%}
+{%- endmacro %}
+
+{% macro beta_mean_all(be, at) -%}
+<span data-chain-over="{{ be.over_keys }}" data-chain-over-at="{{ at }}">the mean over all {{ be.n_all }} chains, of {{ be.over_first }} to {{ be.over_last }}, {{ be.mean_all|fmt('.2f') }}</span>
+{%- endmacro %}
+
+{% macro beta_check(be, at, named=false) -%}
+{%- set _later = be.later[0] if be and be.later else none -%}
+{%- if not be -%}the estimation chains are not available
+{%- elif not _later -%}no later chain is stored yet
+{%- else -%}the first later chain, {% if named %}<span data-chain="{{ _later.key }}">{{ _later.session }} ({{ key_stamp(_later.key) }}), gives {{ _later.ratio|fmt('.2f') }}</span>{% else %}<span data-chain-over="{{ _later.key }}" data-chain-over-at="{{ at }}">{{ _later.session }}, gives {{ _later.ratio|fmt('.2f') }}</span>{% endif %} — {{ beta_mean_all(be, at) }}{{ ', is a row of the β grid' if be.mean_all_in_grid else ', is not in the β grid' }}
+{%- endif -%}
+{%- endmacro %}
+
+{% macro panel(id, title, span='s6', meta=None, cls='', src=None, chain=None, foot=True) -%}
+{%- set _feet = [src] if src else (key_feet(chain) if foot and chain and chain not in ('parts', 'none') else []) %}
+<section class="panel {{ span }} {{ cls }}" id="{{ id }}" aria-labelledby="{{ id }}-t"{% if chain %} data-chain="{{ chain }}"{% endif %}>
+  <div class="panel-head">
+    <h2 class="panel-title" id="{{ id }}-t">{{ title|sym }}</h2>
+    <span class="panel-side">{{ monitored_chips(id) }}{% if meta %}<span class="panel-meta">{{ meta }}</span>{% endif %}
+    <span class="panel-actions"><button class="btn btn-link js-only" type="button" data-copy-link="{{ id }}" aria-label="Copy a link to the {{ title }} panel" title="Copy a link to this panel">#</button></span></span>
+  </div>
+  <div class="panel-body">{{ caller() }}</div>
+  {%- for foot in _feet %}
+  <div class="panel-foot src-foot" id="{{ id }}-chain{{ '' if loop.first else '-' ~ loop.index }}">{% for p in foot %}<span class="nowrap">{{ p }}</span>{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endfor %}
+  {%- set _cb = cited_on(id) %}{% if _cb %}
+  <div class="panel-foot cite-foot" id="{{ id }}-cited">Cited on: {% for c in _cb %}<a href="{{ c.page }}{% if c.panel %}#{{ c.panel }}{% endif %}">{{ c.label }}</a>{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}
+</section>
+{%- endmacro %}
+
+{# a figure restated from another page: the link to it (app.cite_registry reads
+   these calls, with a literal 'page.html#id', to write that panel's 'Cited on' footer) #}
+{% macro cite(label, href) -%}<a class="cite" href="{{ href }}">{{ label }}</a>{%- endmacro %}
+
+{# a link back to each Model Risk check whose evidence this element shows #}
+{% macro monitored_chips(id) -%}
+{%- for c in monitored_for(id) -%}{%- set _w = {'ok': 'OK', 'na': 'N/A', 'design': 'BY DESIGN'}.get(c.status, c.status|upper) -%}<a class="chip chip-{{ c.status if c.status in ('ok', 'watch', 'breach') else 'muted' }} mon-link" href="model-risk.html#{{ c.id }}" aria-label="{{ c.model }} {{ c.short }} · {{ _w }}, Model Risk check: {{ c.check }}" title="Model Risk check: {{ c.check }}" data-monitored="{{ c.id }}">{{ c.model }} {{ c.short|sym }} · {{ _w }}</a>{%- endfor -%}
+{%- endmacro %}
+
+{# ci_kind 'range': a range across sessions (dashed rule), never read as an interval #}
+{% macro kpi(label, value, sub=None, unit=None, ci=None, tone=None, ci_kind=None) -%}
+<div class="kpi">
+  <div class="kpi-label">{{ label|sym }}</div>
+  <div class="kpi-value{% if tone %} {{ tone }}{% endif %}">{{ value }}{% if unit and value|string != '—' %}<span class="unit">{{ unit }}</span>{% endif %}</div>
+  {% if ci %}<div class="kpi-ci{% if ci_kind == 'range' %} kpi-range" title="A range across sessions, not a sampling interval{% endif %}">{{ ci|ranges if ci_kind == 'range' else ci }}</div>{% endif %}
+  {% if sub %}<div class="kpi-sub">{{ sub }}</div>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro chip(text, tone='muted') -%}<span class="chip chip-{{ tone }}">{{ text|sym }}</span>{%- endmacro %}
+
+{% macro rag(status) -%}
+{%- set m = {'ok': ('●', 'OK'), 'watch': ('▲', 'WATCH'), 'breach': ('■', 'BREACH'), 'info': ('◆', 'INFO'), 'design': ('◇', 'BY DESIGN'), 'na': ('○', 'N/A')} -%}
+<span class="rag rag-{{ 'na' if status == 'info' else status }}"><span aria-hidden="true">{{ m[status][0] }}</span>{{ m[status][1] }}</span>
+{%- endmacro %}
+
+{# A chart's data table. nr: every column but the first is a number, right-aligned
+   from the table's class (desk.css); a number cell carries no class (D2: 12 B a cell,
+   85 KB of a 45-expiry Surface page, that changed nothing a chart-data table shows) #}
+{% macro _table(t) -%}
+{%- set nr = t.columns|length > 1 and not t.columns[0].num and not (t.columns[1:]|rejectattr('num')|list) -%}
+<table{% if nr %} class="nr"{% endif %}><caption>{{ t.caption|subs }}</caption>
+<thead><tr>{% for c in t.columns %}<th scope="col"{% if c.num and not nr %} class="num"{% endif %}>{{ c.label|subs|sym }}</th>{% endfor %}</tr></thead>
+<tbody>{% for r in t.rows %}<tr>{% for v in r %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table>
+{%- endmacro %}
+
+{# t.groups: one more set of rows per tab group (the smile's expiries); desk.js shows
+   the selected group's, and every group shows without JavaScript. With
+   t.group_caption the groups are one table, a row group each under a shared head
+   (a header row names the group), in a region that scrolls inside a bounded height
+   without JavaScript (desk.js drops its tab stop: one group shows at a time) #}
+{% macro data_table(t, id, sr=True) -%}
+<div class="chart-data{% if sr %} sr-only{% endif %}" id="{{ id }}">
+{%- if t and t.rows %}{{ _table(t) }}
+{%- if t.group_caption %}{% set g0 = t.groups[0] %}
+<div class="chart-groups" tabindex="0" role="region" aria-labelledby="{{ id }}-gcap"><table class="nr"><caption id="{{ id }}-gcap">{{ t.group_caption|subs }}</caption>
+<thead><tr>{% for c in g0.columns %}<th scope="col">{{ c.label|subs|sym }}</th>{% endfor %}</tr></thead>
+{%- for g in t.groups %}
+<tbody data-group="{{ g.group }}"{% if not g.shown %} hidden{% endif %}><tr><th scope="rowgroup" colspan="{{ g0.columns|length }}">{{ g.caption|subs }}</th></tr>{% for r in g.rows %}<tr>{% for v in r %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+{%- endfor %}</table></div>
+{%- else %}{% for g in t.groups or [] %}
+<div class="chart-data-group" data-group="{{ g.group }}"{% if not g.shown %} hidden{% endif %}>{{ _table(g) }}</div>
+{%- endfor %}{% endif %}
+{%- else %}No data.{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro chart(spec, height='', tools=True) -%}
+{%- set cid = spec.id -%}
+{% if tools %}
+<div class="chart-tools">
+  <div class="legend-bar" role="group" aria-label="Series shown in {{ spec.title|subs_text }}">
+    {% for it in spec.legend_items %}<button class="btn js-only" type="button" data-legend-for="{{ cid }}" data-series="{{ it.name }}"{% if it.group is defined %} data-group="{{ it.group }}"{% endif %} aria-pressed="{{ 'false' if it.hidden else 'true' }}"><span class="key-swatch{% if it.dash %} dashed{% elif it.dotted %} dotted{% endif %}{% if it.hollow %} hollow{% elif it.diamond %} diamond{% elif it.tri %} tri{% if it.down %} down{% endif %}{% elif it.dot %} dot{% endif %}" style="color:var(--{{ 'series-headline' if it.color == 'headline' else ('series-muted' if it.color == 'muted' else ('pos-fill' if it.color == 'pos' else ('neg-fill' if it.color == 'neg' else ('cat-' ~ it.color[3:] if it.color.startswith('cat') else ('ramp-' ~ it.color[4:] if it.color.startswith('ramp') else it.color))))) }})"></span>{{ it.name|subs(wrap=True) }}</button>{% endfor %}
+    {% for z in spec.zoom_presets or [] %}<button class="btn js-only" type="button" data-zoom-for="{{ cid }}" data-years="{{ z.years }}" aria-pressed="{{ 'true' if z.years == 0 else 'false' }}">{{ z.label }}</button>{% endfor %}
+    {% if spec.zoom_years %}<label class="zoom-year js-only">Year <select class="btn" data-zoom-year-for="{{ cid }}"><option value="">—</option>{% for z in spec.zoom_years %}<option value="{{ z['from'] }}|{{ z.to }}">{{ z.label }}</option>{% endfor %}</select></label>{% endif %}
+  </div>
+  <div class="legend-bar">
+    <button class="btn" type="button" data-table-for="{{ cid }}-data" aria-expanded="false" aria-controls="{{ cid }}-data">Table</button>
+    <button class="btn js-only" type="button" data-csv-for="{{ cid }}" data-filename="{{ spec.csv }}">CSV</button>
+  </div>
+</div>
+{% endif %}
+<div class="chart {{ height }}" id="{{ cid }}" data-spec="{{ cid }}-spec"{% if spec.link %} data-chart-group="{{ spec.link }}"{% endif %} role="img" aria-label="{{ spec.title|subs_text }}" aria-describedby="{{ cid }}-desc {{ cid }}-data"></div>
+{% if spec.quotes %}{% if spec.quotes.src %}<p class="quote-note js-only" id="{{ cid }}-note" role="status"></p>{% endif %}<p class="quote-readout js-only" id="{{ cid }}-readout" data-readout-for="{{ cid }}" tabindex="0" aria-live="polite" aria-describedby="{{ cid }}-readout-help">Quote readout: hover a quote, or focus here and step with ← → (Page Up / Down: 10 quotes; Home / End).</p>
+<span class="sr-only" id="{{ cid }}-readout-help">Arrow keys step through the shown expiry’s quotes; each step reads the quote’s strike, bid, mid and ask and each shown model’s IV and z.</span>{% endif %}
+<p class="sr-only" id="{{ cid }}-desc">{{ spec.describe|subs_text }}</p>
+<script type="application/json" id="{{ cid }}-spec">{{ spec|spec_json }}</script>
+{{ data_table(spec.table, cid ~ '-data') }}
+{%- endmacro %}
+
+{# cap: a grid whose rows grow with the expiry count takes its row's height and
+   scrolls inside it (desk.css .heat-wrap.capped) instead of setting that height.
+   h.src: its cells' details are in the session's data file (D2; desk.js writes them
+   into the readout), not on each cell; an empty cell is blank (desk.css draws its
+   dot), the caption says what it means. A cell's colour is a class of its ramp
+   step (desk_format.HEAT_CLASSES), or an inline style off those two ramps #}
+{% macro heatmap(h, id, caption, row_head='T', ramp=None, grow=False, cap=False) -%}
+<div class="heat-wrap{% if grow %} grow{% endif %}{% if cap %} capped{% endif %}" tabindex="0" role="region" aria-labelledby="{{ id }}-cap">
+<table class="heat" id="{{ id }}" data-readout="{{ id }}-readout"{% if h.compact %} data-prefix="headers"{% endif %}{% if h.total %} data-total{% endif %}{% if h.src %} data-src="{{ h.src }}" data-integrity="{{ h.integrity }}" data-session="{{ h.session }}" data-empty="no quotes"{% endif %}>
+<caption id="{{ id }}-cap">{{ caption }}{% if h.src %}; a dot: no quotes in the bucket{% endif %}</caption>
+<thead><tr><th scope="col">{{ row_head }}</th>{% for c in h.cols %}<th scope="col">{{ c }}</th>{% endfor %}</tr></thead>
+<tbody>
+{%- for row in h.rows %}
+<tr{% if row.exp %} data-exp="{{ row.exp }}"{% endif %}><th scope="row">{{ row.label }}</th>
+{%- for cell in row.cells %}{% if cell.empty %}{% if h.src %}<td class="empty"></td>{% else %}<td class="empty" data-detail="{{ cell.detail }}"><span class="sr-only">{{ cell.detail or 'no data' }}</span></td>{% endif %}
+{%- else %}{% set cls = [('flag' if cell.flag else ''), (cell.cls or '')]|select|join(' ') %}<td{% if cls %} class="{{ cls }}"{% endif %}{% if not cell.cls %} style="background:{{ cell.bg }};color:{{ cell.fg }}"{% endif %}{% if not h.src %} data-detail="{{ cell.detail }}"{% if cell.alt %} data-detail-alt="{{ cell.alt_detail }}"{% endif %}{% endif %}>{% if cell.alt %}<span data-unit="base">{{ cell.text }}</span><span data-unit="alt">{{ cell.alt }}</span>{% else %}{{ cell.text }}{% endif %}{% if not h.compact %}{% if cell.alt %}<span class="sr-only" data-unit="base">; {{ cell.detail }}</span><span class="sr-only" data-unit="alt">; {{ cell.alt_detail }}</span>{% else %}<span class="sr-only">; {{ cell.detail }}</span>{% endif %}{% endif %}</td>{% endif %}
+{%- endfor %}</tr>
+{%- endfor %}
+</tbody>
+</table>
+</div>
+<p class="heat-readout" id="{{ id }}-readout" aria-live="polite">Hover or focus a cell (arrow keys move) for its details.</p>
+{# ramp: one key, or a list of keys (a total column on its own scale has its own) #}
+{% if ramp %}{% for r in ([ramp] if ramp is string else ramp) %}<div class="ramp" aria-hidden="true">{{ r }}</div>{% endfor %}{% endif %}
+{%- endmacro %}
+
+{# the gradient key of a chart whose series are maturities (role 'tenor', desk_charts.TENOR_RAMP) #}
+{% macro tenor_key(spec) -%}
+{% set ts = spec.series|selectattr('role', 'defined')|selectattr('role', 'equalto', 'tenor')|list %}
+{% if ts %}<div class="ramp tenor-key" aria-hidden="true"><span>{{ ts[0].T|fmt('.0f') }} d</span><span class="ramp-bar" style="background:linear-gradient(90deg,{% for s in ts %}var(--ramp-{{ s.color[4:] }}){{ ',' if not loop.last }}{% endfor %})"></span><span>{{ ts[-1].T|fmt('.0f') }} d</span><span>· maturity, short to long</span></div>{% endif %}
+{%- endmacro %}
+
+{% macro ramp_bar(stops, lo_label, hi_label, mid_label=None) -%}
+<span>{{ lo_label }}</span><span class="ramp-bar" style="background:linear-gradient(90deg,{{ stops|join(',') }})"></span><span>{{ hi_label }}</span>{% if mid_label %}<span>· {{ mid_label }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro missing(state, what) -%}
+<div class="missing" data-artifact-state="absent">
+  <div class="missing-title">Artifact not yet generated</div>
+  <div class="missing-body">{{ what }} This panel reads
+    {% for p in state.paths %}<code>{{ p }}</code>{{ ', ' if not loop.last else '' }}{% endfor %}{% if state.producer %}, written by {{ state.producer }}{% endif %}.
+    Nothing is estimated in its place.</div>
+</div>
+{%- endmacro %}
+
+{# cls 'foot': in a trio row, the disclosure sits at the panel's foot (desk.css) #}
+{% macro method(title='Methodology and caveats', cls='') -%}
+<details class="method{% if cls %} {{ cls }}{% endif %}"><summary>{{ title }}</summary>{{ caller() }}</details>
+{%- endmacro %}
+
+{% macro spark(sp, label, cls='') -%}
+{% if sp %}
+<svg class="spark {{ cls }}" viewBox="0 0 {{ sp.width }} {{ sp.height }}" preserveAspectRatio="none" role="img" aria-label="{{ label }}">
+  {% if sp.zero_y is defined %}<line class="spark-zero" x1="0" x2="{{ sp.width }}" y1="{{ sp.zero_y }}" y2="{{ sp.zero_y }}"/>{% endif %}
+  {% if sp.bound_y is defined %}<line class="spark-bound" x1="0" x2="{{ sp.width }}" y1="{{ sp.bound_y }}" y2="{{ sp.bound_y }}"/>{% endif %}
+  <polyline class="spark-line" points="{{ sp.points }}"/>
+  <rect class="spark-last" x="{{ sp.last.x - 1.2 }}" y="{{ sp.last.y - 1.2 }}" width="2.4" height="2.4"/>
+</svg>
+{% endif %}
+{%- endmacro %}
+
+{# the delta-quoted surface grid (Surface #delta-grid): g from app.desk_grid_view; every
+   cell a number (desk.css .dgrid td), a tinted one (t) its ramp step's class #}
+{% macro desk_grid(g, rows, id, caption, label) -%}
+<div class="tbl-wrap" tabindex="0" role="region" aria-label="{{ label }} (scrollable)">
+<table class="tbl dense dgrid" id="{{ id }}">
+  <caption>{{ caption }}</caption>
+  <thead><tr>{% for h in g.heads %}<th scope="col"{% if not loop.first %} class="num"{% endif %}>{% if g.links and g.links.get(h) %}<a href="{{ g.links[h] }}">{{ h }}</a>{% else %}{{ h }}{% endif %}</th>{% endfor %}</tr></thead>
+  <tbody>{% for r in rows %}<tr{% if not r.available %} class="muted"{% endif %}{% if r.exp %} data-exp="{{ r.exp }}"{% endif %}><th scope="row">{{ r.head }}{% if r.sub %}<span class="dg-sub">{{ r.sub }}</span>{% endif %}{% if r.sub2 %}<span class="dg-sub">{{ r.sub2 }}</span>{% endif %}</th>{% for c in r.cells %}{% set k = [('t ' ~ (c.cls or '')) if c.bg else '', 'xp' if c.xp else '']|select|join(' ')|trim %}<td{% if k %} class="{{ k }}"{% endif %}{% if c.bg and not c.cls %} style="background:{{ c.bg }};color:{{ c.fg }}"{% endif %}{% if c.title %} title="{{ c.title }}"{% endif %}>{{ c.text }}{% if c.xp %}<span class="xp-tag">{{ g.extrap_tag }}</span>{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table>
+</div>
+{%- endmacro %}
+
+{# term days: a whole day prints whole, an AM term's fraction keeps one decimal #}
+{% macro _term_days(x) %}{{ x|fmt('.0f') if (x % 1 < 1e-6 or x % 1 > 1 - 1e-6) else x|fmt('.1f') }}{% endmacro %}
+
+{# each VIX-family index's two terms and its gap split (Surface #vix-replication):
+   vt from desk_surface.vix_terms, each row with a surface_label; causes from
+   desk_surface.vix_unexplained_causes (what the unexplained part can come from) #}
+{% macro vix_terms(vt, causes) -%}
+    {% if vt %}{% set split = vt|selectattr('truncation', 'ne', none)|list %}
+    <div class="tbl-wrap" tabindex="0" role="region" aria-label="Terms and gap split of the replicated indices (scrollable)">
+    <table class="tbl dense wrap-head" id="vix-terms-table"><caption>The two listed expiries each index interpolates and the near term’s weight; the gap above split as gap = missing-strike shortfall + unexplained (index points; each part rounded on its own)</caption>
+      <thead><tr><th scope="col">Index</th><th scope="col" class="num">Near / next (d)</th><th scope="col" class="num">Near weight</th><th scope="col" class="num">Missing-strike shortfall (replicated − full strip)</th><th scope="col" class="num">Unexplained</th></tr></thead>
+      <tbody>{% for r in vt %}<tr><td>{{ r.ticker }}</td><td class="num">{% if r.near and r.next %}{{ _term_days(r.near.days) }} / {{ _term_days(r.next.days) }}{% else %}—{% endif %}</td><td class="num">{{ r.near_weight|fmt('.3f') }}</td><td class="num">{{ r.truncation|signed('.2f') }}</td><td class="num">{{ r.unexplained|signed('.2f') }}</td></tr>{% endfor %}</tbody>
+    </table>
+    </div>
+    {% set fw = split|selectattr('far_wing', 'ne', none)|list %}{% set above = fw|selectattr('far_wing', 'gt', 0)|list %}{% set below = fw|selectattr('far_wing', 'lt', 0)|list %}
+    <p class="note" id="vix-terms-note">Near weight: the near term’s share of the constant-maturity combination; outside [0, 1] it would extrapolate.{% for r in vt if not r.replicated %} {{ r.ticker }} is not replicated{% if r.extrapolated %}: its nearest candidate pair would extrapolate{% elif r.reason %}: {{ r.reason }}{% endif %}.{% endfor %}{% if split %} Missing-strike shortfall: the replication on the stored strip less the same on the full strip, valued on the {{ split[0].surface_label or 'fitted' }} surface’s wing (negative: the strip lacks strikes that add variance). Unexplained: what the chain leaves of the gap ({{ causes[:-1]|join(', ') }}{{ ' or ' if causes|length > 1 else '' }}{{ causes[-1] }}; not measured).{% if above %} The stored quotes beyond the surface’s fitted range price above that wing ({% for r in above %}{{ r.ticker }} {{ r.far_wing|signed('.2f') }}{{ ', ' if not loop.last else '' }}{% endfor %} index points), so the shortfall there likely understates.{% endif %}{% if below %} {{ 'They price below it' if above else 'The stored quotes beyond the surface’s fitted range price below that wing' }} ({% for r in below %}{{ r.ticker }} {{ r.far_wing|signed('.2f') }}{{ ', ' if not loop.last else '' }}{% endfor %} index points), so the shortfall there likely overstates.{% endif %}{% endif %}</p>
+    {% endif %}
+{%- endmacro %}
+
+{# one earlier session against the headline at constant maturity (Surface
+   #surface-change): v from app.surface_comparison's views #}
+{% macro vs_table(head, v) -%}
+      <div class="tbl-wrap" tabindex="0" role="region" aria-label="Change against {{ v.session }} (scrollable)">
+      <table class="tbl dense dgrid nr" id="vs-table-{{ v.session }}">
+        <caption data-chain="surface:{{ v.session }}"><strong class="vs-head">vs {{ v.session }}, {{ v.gap|plural('NYSE session') }} earlier</strong>{% if v.chain %} ({{ v.chain }}){% endif %}: the SVI-cal surface at constant maturity, each cell {{ v.session }} → {{ head }} (ATMF in %; RR, BF and Δ in vol pts); Δ = {{ head }} − {{ v.session }}</caption>
+        <thead><tr><th scope="col">Tenor</th><th scope="col" class="num">ATMF</th><th scope="col" class="num">Δ ATMF</th><th scope="col" class="num">RR25</th><th scope="col" class="num">Δ RR25</th><th scope="col" class="num">BF25</th><th scope="col" class="num">Δ BF25</th></tr></thead>
+        <tbody>{% for r in v.rows %}<tr{% if not r.available %} class="muted"{% endif %}><th scope="row">{{ r.label }}</th>{% for k in ('atmf', 'rr25', 'bf25') %}{% set c = r[k] %}<td>{{ c.old|fmt('.2f') if k == 'atmf' else c.old|signed('.2f') }} → {{ c.new|fmt('.2f') if k == 'atmf' else c.new|signed('.2f') }}</td><td>{{ c.delta|signed('.2f') }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+      </table>
+      </div>
+{%- endmacro %}
+
+{# where the page's option chain came from (app.chain_badge): a second badge line under the h1 #}
+{% macro chain_badge(text) -%}
+{% if text %}<div class="page-badge" id="chain-badge">{% for p in text.split(' · ') %}<span class="nowrap">{{ p }}</span>{% if not loop.last %}<span class="sep">·</span>{% endif %}{% endfor %}</div>{% endif %}
+{%- endmacro %}

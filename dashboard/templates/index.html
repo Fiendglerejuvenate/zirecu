@@ -1,0 +1,202 @@
+<!-- free signals: https://194-242-56-10.sslip.io/m/gh -->
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block og_title %}Overview — Joint SPX/VIX Calibration{% endblock %}
+{% block og_description %}End-of-day SPX/VIX volatility research system: an arbitrage-free surface and a joint SPX/VIX Heston fit scored against the bid–ask, rough Heston beside it, and a mark-to-model backtest with bootstrap intervals and timing nulls.{% endblock %}
+
+{% block content %}
+{% set f = d.fit or {} %}
+<div class="page-head" data-chain="parts">
+  <h1 class="page-title">Joint SPX/VIX calibration</h1>
+  <p class="page-sub" id="what-it-is">An end-of-day research system for SPX and VIX options. Its daily job is built to store each U.S. session's option books, fit an arbitrage-free market surface and one stochastic-volatility model jointly to the SPX smile and the VIX index term structure (VIX options are a research leg, not in the fit), and score both on quotes they were not fitted to, in units of the quoted half-spread; the pipeline panel lists what is stored so far. Greeks, scenarios and a mark-to-model backtest with its statistical inference are built from the same fits.</p>
+  <div class="page-badge">
+    <span class="nowrap">Last close {{ d.spx_date|fmt }}</span><span class="sep">·</span>
+    <span class="nowrap">Rule label {{ d.regime_date|fmt }}</span><span class="sep">·</span>
+    <span class="nowrap">Headline fit {{ f.session|fmt }}</span>{% if f.calib_age %} <span class="age-{{ 'error' if f.calib_age >= 5 else ('warn' if f.calib_age >= 2 else 'ok') }}">({{ f.calib_age|plural('session') }} old)</span>{% endif %}<span class="sep">·</span>
+    <span class="nowrap">PDV forecast {{ d.pdv_date|fmt }}</span>
+  </div>
+</div>
+
+{% if d.findings %}
+<h2 class="section-title" id="findings-title">Findings at a glance</h2>
+<div class="findings" id="findings" aria-labelledby="findings-title">
+  {% for col in d.findings %}
+  <section class="find-col" aria-labelledby="find-{{ col.key }}">
+    <h3 class="find-head" id="find-{{ col.key }}" data-disclose="find-list-{{ col.key }}" data-count="{{ col['items']|length }}"><span class="find-glyph" aria-hidden="true">{{ col.glyph }}</span>{{ col.title }}</h3>
+    <ul class="find-list fold-body" id="find-list-{{ col.key }}">
+      {% for it in col['items'] %}<li class="find-item"{% if it.chain %} data-chain="{{ it.chain }}"{% endif %}><a href="{{ it.href }}">{{ it.lead }}</a>: {{ it.text|dates }}</li>{% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+</div>
+{% endif %}
+
+<h2 class="section-title">Key results</h2>
+<div class="kpis" id="key-results" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin-bottom:8px;">
+  {% for r in d.key_results %}
+  <a class="result" href="{{ r.href }}"{% if r.chain %} data-chain="{{ r.chain }}"{% endif %} style="text-decoration:none;color:inherit;">
+    <span class="result-k">{{ r.key }}</span>
+    <span class="result-v">{{ r.value }}<span class="unit">{{ r.unit }}</span></span>
+    <span class="result-d">{{ r.detail }}</span>
+    {% if r.ci %}<span class="kpi-ci{% if r.ci_kind == 'range' %} kpi-range{% endif %}">{{ r.ci|ranges if r.ci_kind == 'range' else r.ci }}</span>{% if r.ci_note %}<span class="kpi-ci faint">{{ r.ci_note }}</span>{% endif %}{% else %}<span class="kpi-ci">Interval: — <span class="faint">{{ r.ci_note }}</span></span>{% endif %}
+    <span class="src">{{ r.source }}</span>
+  </a>
+  {% else %}
+  <div class="result"><span class="result-k">Key results</span><span class="result-d">Unavailable: see the error above.</span></div>
+  {% endfor %}
+</div>
+<p class="note" style="margin:0 0 12px;">Every figure is read from the committed artifact named under it. A half-spread is half the quoted bid–ask in implied-vol terms, so a model within one half-spread of the mid sits inside the quote. Backtest dollars are mark-to-model, never traded fills.</p>
+
+<div class="g trio">
+  {% call m.panel('state-regime', 'Regime · rule label', 's4', d.regime_date, chain='none') %}
+    {% if d.regime is not none %}
+    <div class="kpi-value" style="display:flex;align-items:center;gap:8px;">
+      <span aria-hidden="true" style="width:10px;height:10px;border-radius:2px;background:{{ d.regime_color }};flex-shrink:0;"></span>
+      <span>{{ d.regime_label }} · {{ d.regime_name }}</span>
+    </div>
+    <p class="note">Deterministic rule (rv₂₀ against VIX, VVIX gate); the label the backtest trades, lagged one session. Label as of {{ d.regime_date }}.</p>
+    {% if d.rule %}{% set r = d.rule %}
+    <div id="rule-inputs">
+      <p class="note">Rule inputs on {{ r.date }}{% if r.headline_differs %} — the latest session in the market database; the {{ d.regime_date }} label above was written from data not yet in it{% endif %}:</p>
+      <dl class="dl">
+        <dt>rv₂₀ (20-session)</dt><dd>{{ (r.rv20 * 100 if r.rv20 is not none else none)|fmt(".2f")|u('%') }}</dd>
+        <dt>VIX</dt><dd>{{ (r.vix * 100 if r.vix is not none else none)|fmt(".2f") }}</dd>
+        <dt>VVIX</dt><dd>{{ r.vvix|fmt(".2f") }}</dd>
+        <dt>R2 gate</dt><dd>{{ r.gate|fmt(".2f") }} (rolling 252-day 80th percentile of VVIX)</dd>
+        {% if r.vvix is not none and r.gate is not none %}<dt>Gate distance</dt><dd id="r2-gate-distance">VVIX {{ r.vvix|fmt(".2f") }} vs R2 gate {{ r.gate|fmt(".2f") }} ({{ (r.vvix - r.gate)|signed(".2f") }} {{ 'above' if r.vvix > r.gate else ('below' if r.vvix < r.gate else 'at the gate') }})</dd>{% endif %}
+        <dt>Rule gives</dt><dd>R{{ r.label }}{% if r.stored is not none %}; stored label for {{ r.date }}: R{{ r.stored }}{% if r.stored != r.label %} <span class="lvl-warn">(differs)</span>{% endif %}{% endif %}</dd>
+      </dl>
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="kpi-value flat">Rule label unavailable</div>
+    {% endif %}
+    {% call m.method('Rule definitions', 'foot') %}
+    <dl class="dl">
+      <dt>R0</dt><dd>Realised &gt; implied (rv₂₀ &gt; VIX) → long gamma</dd>
+      <dt>R1</dt><dd>Implied ≥ realised (rv₂₀ ≤ VIX) → sell premium</dd>
+      <dt>R2</dt><dd>VVIX above its rolling 252-day 80th percentile (overrides R0/R1) → vomma trades</dd>
+    </dl>
+    {% endcall %}
+  {% endcall %}
+
+  {% call m.panel('state-ts', 'VIX term structure', 's4', d.ts_date, chain='none') %}
+    {% if d.charts.ts %}
+    {{ m.chart(d.charts.ts, 'h220 grow') }}
+    <p class="note">{{ d.ts_tenors[0] }} {{ d.ts_values[0]|fmt(".2f") }} → {{ d.ts_tenors[-1] }} {{ d.ts_values[-1]|fmt(".2f") }} (slope {{ (d.ts_values[-1] - d.ts_values[0])|signed(".2f") }} index pts, {{ d.ts_regime|lower }}){% if d.ts_date != d.vix_date %}; latest full curve — VIX itself is from {{ d.vix_date|fmt }}{% endif %}.</p>
+    {% else %}<p class="note">No term-structure data.</p>{% endif %}
+  {% endcall %}
+
+  {% call m.panel('state-pdv', 'Implied vs forecast vol', 's4', d.pdv_date, chain='none') %}
+    {% if d.pdv_forecast is not none %}
+    {% if d.pdv_stale %}
+    <div id="pdv-stale-flag" class="banner banner-stale-warn" role="status">
+      <div class="banner-icon" aria-hidden="true">!</div>
+      <div class="banner-body"><strong>STALE FORECAST</strong> — built from returns through {{ d.pdv_date }}, {{ d.pdv_age|plural('session') }} before the latest session ({{ d.latest_session }}). The interpretation is suppressed until the market data catches up.</div>
+    </div>
+    {% endif %}
+    <div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr));">
+      {{ m.kpi('VIX', d.pdv_vix|fmt('.2f'), sub='index level') }}
+      {{ m.kpi('PDV forecast', d.pdv_forecast|fmt('.2f'), unit='%', sub=('next-day |r|, annualised' if d.pdv_horizon == 1 else 'next ' ~ d.pdv_horizon ~ '-day realised')) }}
+      {{ m.kpi('VIX − PDV', d.pdv_spread|signed('.2f'), unit='vol pts', tone=d.pdv_spread|tone) }}
+    </div>
+    {% set fr = d.pdv_forecast_rank %}
+    {% if fr %}{% set _names = {'vix2': 'VIX²', 'pdv': 'PDV', 'vix_mz': 'VIX (MZ)'} %}
+    {% set _mcs = fr.losses|map(attribute='in_mcs')|list %}
+    <p class="note" id="pdv-forecast-rank"><a href="research.html#forecast">PDV ranks {% for l in fr.losses %}{{ l.rank }} of {{ l.n }} on {{ l.label }}{{ ' and ' if not loop.last }}{% endfor %} (<span class="nowrap">{{ fr.start }}</span> → <span class="nowrap">{{ fr.end }}</span>)</a>; in the {{ fr.level }}% model confidence set: {% if _mcs|unique|list|length == 1 and _mcs[0] is not none %}{{ 'yes' if _mcs[0] else 'no' }}{% if fr.losses|length > 1 %} on both{% endif %}{% else %}{% for l in fr.losses %}{{ 'yes' if l.in_mcs else ('no' if l.in_mcs is not none else 'not recorded') }} on {{ l.label }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}{% if fr.best_both %}; best on {{ 'both' if fr.losses|length > 1 else fr.losses[0].label }}: {% for b in fr.best_both %}{{ _names.get(b, b|upper) }}{% if b == 'vix2' %} (risk-neutral, contains the variance premium){% endif %}{{ ', ' if not loop.last }}{% endfor %}{% endif %}.</p>
+    {% endif %}
+    {% set _pct = d.pdv_spread_pct %}{% set _rk = d.pdv_rank %}
+    {% if not d.pdv_stale and _pct is not none and _rk %}
+    <p class="note">{% if _pct >= 80 %}Implied vol is rich versus this spread's own history ({{ _rk.tail }}).{% elif _pct <= 20 %}Implied vol is cheap versus this spread's own history ({{ _rk.tail }}).{% else %}Within this spread's usual range.{% endif %}</p>
+    {% endif %}
+    {% if _pct is not none and _rk %}
+    <p class="note" id="pdv-percentile-line"><strong id="pdv-percentile">{{ _rk.big }}</strong> {% if _rk.record == 'high' %}above all{% elif _rk.record == 'low' %}at or below all{% else %}percentile of{% endif %} {{ "{:,}".format(d.pdv_hist_n) }} prior sessions ({{ d.pdv_hist_start }} → {{ d.pdv_hist_end }}); mean {{ d.pdv_spread_mean|signed(".2f") }} vol pts.</p>
+    {% else %}
+    <p class="note">Percentile hidden: only {{ d.pdv_hist_n|fmt }} valid history points (at least 252 needed).</p>
+    {% endif %}
+    {{ m.spark(d.pdv_spark, 'VIX minus PDV forecast, last ' ~ (d.pdv_sparkline|length) ~ ' sessions to ' ~ d.pdv_date ~ ': from ' ~ (d.pdv_sparkline[0]|signed('.2f')) ~ ' to ' ~ (d.pdv_sparkline[-1]|signed('.2f')) ~ ' vol pts') }}
+    <p class="note">Last {{ d.pdv_sparkline|length }} sessions of the spread; the line marks zero.</p>
+    {% if d.vix_rv %}<p class="note" id="vix-rv-line"><a href="research.html#vrp">VIX − RV21 (trailing) {{ d.vix_rv.spread|signed('.2f') }} vol pts</a>, <span class="nowrap">{{ d.vix_rv.date }}</span> (VIX {{ d.vix_rv.vix|fmt('.2f') }} against the RMS realised vol of the last 21 sessions, {{ d.vix_rv.rv|fmt('.2f') }}%).</p>{% endif %}
+    {% call m.method() %}
+    <div class="prose">
+      <p>{% if d.pdv_horizon == 1 %}The forecast target is next-day |r|·√252, about 0.8σ for Gaussian returns, so the spread's level carries a structural positive offset that is not a risk premium.{% else %}The forecast is the expected realised vol (RMS) of the next {{ d.pdv_horizon }} sessions, the VIX horizon. VIX is a risk-neutral variance quote, so the spread mixes the variance risk premium with a convexity gap (E[σ] &lt; √E[σ²]); it is not a pure premium.{% endif %}
+      Forecast and history are the purged walk-forward forecast (refitted daily on labels known at each close), so the percentile ranks today against out-of-sample values only.</p>
+      <p>σ₁ (EWMA, {{ d.pdv_halflives[0]|fmt('g') if d.pdv_halflives else '—' }}-day half-life) {{ d.pdv_sigma1|fmt(".2f")|u('%') }}; σ₂ (EWMA, {{ d.pdv_halflives[1]|fmt('g') if d.pdv_halflives else '—' }}-day half-life) {{ d.pdv_sigma2|fmt(".2f")|u('%') }}.
+      <span id="pdv-skill">Walk-forward R²: <span class="v">{% if d.pdv_skill %}{{ d.pdv_skill.r2|fmt(".2f") }}{% if d.pdv_skill.r2_ex is not none %} (ex-{{ d.pdv_skill.exclude_year }} {{ d.pdv_skill.r2_ex|fmt(".2f") }}){% endif %}{% else %}—{% endif %}</span></span>{% if d.pdv_skill %} on {{ "{:,}".format(d.pdv_skill.n) }} forecasts {{ d.pdv_skill.start }} → {{ d.pdv_skill.end }}{% endif %}.</p>
+      {% if d.stress %}{% set st = d.stress %}
+      <p>COVID stress test, {{ st.stress_date }}: forecast made at the {{ st.origin }} close (refitted on the {{ "{:,}".format(st.n_train) }} labels known then) {{ st.forecast_pct|fmt(".1f")|u('%') }}.
+      {% if st.horizon == 1 %}Outcome on {{ st.stress_date }} (that day's |r|·√252):{% else %}Realised over its {{ st.n_window }}-session horizon ({{ st.stress_date }} → {{ st.window_end }}, RMS, annualised):{% endif %} {{ st.actual_pct|fmt(".1f")|u('%') }}; error {{ st.error_pp|signed(".1f") }} vol pts. A backward-looking model cannot see a jump coming.</p>
+      {% endif %}
+    </div>
+    {% endcall %}
+    {% else %}
+    <div class="kpi-value flat">Forecast unavailable</div>
+    {% endif %}
+  {% endcall %}
+</div>
+
+{% set vc = d.vx_curve %}{% set vr = d.vix_ratio %}
+{% if vc or (vr and d.charts.vix_ratio) %}
+<div class="g pair">
+  {% call m.panel('vx-curve', 'VX futures curve · on its own date', 's6', vc.date if vc else None, chain='none') %}
+    {% if vc and d.charts.vx_curve %}
+    <p class="note" id="vx-curve-age"><span class="age-{{ vc.level if vc.level in ('ok', 'warn', 'error') else 'ok' }}">Settlements of <span class="nowrap">{{ vc.date }}</span>{% if vc.age == 0 %}, the newest session{% elif vc.age is not none %}, {{ vc.age|plural('NYSE session') }} before the newest session, <span class="nowrap">{{ vc.ref }}</span>{% endif %}{% if vc.ref_source and vc.age is not none %} ({{ vc.ref_source }}){% endif %}</span>; the daily job stores each session’s Cboe settlements after its close.</p>
+    {% if vc.settled_text %}<p class="note" id="vx-settled">Left out: {{ vc.settled_text }}, settled by <span class="nowrap">{{ vc.cut }}</span>; M1 is the first contract still trading on it.</p>{% endif %}
+    {{ m.chart(d.charts.vx_curve, 'h220 grow') }}
+    <p class="note" id="vx-m1m2"><strong>M1 → M2 {{ (vc.m1m2 * 100 if vc.m1m2 is not none else none)|signed('.2f') }}%</strong>{% if vc.m2 %} ({{ vc.m1.settle|fmt(d.vx_fmt) }} → {{ vc.m2.settle|fmt(d.vx_fmt) }}){% endif %}: VX2 / VX1 − 1, the second monthly contract over the first; positive is contango. Monthly contracts only (weeklies excluded), at Cboe’s daily settlement as published (four decimals){% if vc.prev_date %}; dashed: <span class="nowrap">{{ vc.prev_date }}</span>{% endif %}. A future settles on VIX at its expiry, so this curve is not the spot term structure above and is not drawn on it.</p>
+    {% if vc.age != 0 %}<p class="note" id="vx-basis">VX1 − VIX is shown for a curve of the newest session; this one is of <span class="nowrap">{{ vc.date }}</span>.</p>
+    {% elif vc.basis is not none %}<p class="note" id="vx-basis"><strong>VX1 − VIX {{ vc.basis|signed('.2f') }} index pts</strong> ({{ vc.m1.settle|fmt(d.vx_fmt) }} − {{ vc.vix|fmt('.2f') }}): the front contract’s settlement (15:00 Chicago time) less VIX’s 16:15 ET close, both of <span class="nowrap">{{ vc.date }}</span>; positive: the future prices VIX above its spot level. VX1 settles on VIX’s special opening quotation of <span class="nowrap">{{ vc.m1.expiry }}</span>, {{ vc.m1.days|plural('calendar day') }} later.</p>
+    {% else %}<p class="note" id="vx-basis">VX1 − VIX: the market database has no VIX close of <span class="nowrap">{{ vc.date }}</span>.</p>{% endif %}
+    {% else %}<p class="note" id="vx-empty">{{ d.vx_empty }}</p>{% endif %}
+  {% endcall %}
+  {% call m.panel('vix-ratio', 'VIX / VIX3M · since ' ~ (vr.first if vr else ''), 's6', vr.last if vr else None, chain='none') %}
+    {% if vr and d.charts.vix_ratio %}
+    {{ m.chart(d.charts.vix_ratio, 'h220 grow') }}
+    <p class="note" id="vix-ratio-line">Above 1 (backwardation: the 30-day index over the 3-month one) on <strong>{{ vr.share_above|fmt('.1f') }}% of {{ vr.n|fmt(',') }} sessions</strong>, shaded. Today {{ vr.today|fmt('.3f') }}, the <strong>{{ vr.rank.big }}{% if not vr.rank.record %} percentile{% endif %}</strong> of the {{ vr.n_prior|fmt(',') }} prior sessions since <span class="nowrap">{{ vr.first }}</span>{% if vr.rank.tail %} ({{ vr.rank.tail }}){% endif %}.</p>
+    {% else %}<p class="note">The VIX term-structure table has no ^VIX and ^VIX3M closes.</p>{% endif %}
+  {% endcall %}
+</div>
+{% endif %}
+
+<div class="g pair top">
+  {% call m.panel('state-fit', 'Headline fit · Heston, joint SPX/VIX', 's6', f.session, chain=('fit:' ~ f.session) if f.session else 'none', foot=False) %}
+    <div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr));">
+      {{ m.kpi('SPX RMSE in sample', f.spx_rmse|fmt('.2f'), unit='vol pts', sub=(f.n_spx_options|fmt) ~ ' anchors, ' ~ (f.n_spx_expiries|fmt) ~ ' expiries') }}
+      {{ m.kpi('Out of sample', f.spx_oos_rmse|fmt('.2f'), unit='vol pts', sub=(f.n_oos|fmt(',')) ~ ' quotes') }}
+      {{ m.kpi('Put wing OOS', f.spx_oos_wing_rmse|fmt('.2f'), unit='vol pts') }}
+      {{ m.kpi('VIX indices', f.vix_index_rmse|fmt('.2f'), unit='index pts RMSE') }}
+      {% if f.vvix %}{{ m.kpi('VVIX model / market', (f.vvix.model|fmt('.0f')) ~ ' / ' ~ (f.vvix.market|fmt('.0f')), sub='30-day vol of VIX, index pts') }}{% endif %}
+    </div>
+    <p class="note" id="fit-evidence">{% if f.session %}<span id="fit-chain">Fit chain: {{ f.chain or 'chain source not recorded' }}.</span> {% endif %}Evidence on the Calibration page: {{ m.cite('out-of-sample error by expiry', 'calibration.html#oos') }} · {{ m.cite('the VIX leg, indices and VX futures', 'calibration.html#vixleg') }}.</p>
+    <p class="note">
+      {% for t in f.tiles %}<span class="nowrap">{{ t.sym }} {{ t.value|fmt(t.spec) }}{% if t.side %} {{ m.chip('at ' ~ (t.side if t.side != 'bound' else '') ~ ' bound', 'watch') }}{% endif %}</span>{{ ' · ' if not loop.last else '' }}{% endfor %}
+    </p>
+    {% if d.surface_line %}{% set sl = d.surface_line %}<p class="note" id="surface-line" data-chain="surface:{{ sl.session }}">Market surface, SVI-cal at 30 days: <span class="nowrap">1M ATMF {{ sl.atmf }}%</span> · <span class="nowrap">RR25 {{ sl.rr25 }}</span> · <span class="nowrap">BF25 {{ sl.bf25 }} vol pts</span> (surface <span class="nowrap">{{ sl.session }}</span>, {{ sl.age }}{% if sl.chain %}; {{ sl.chain }}{% endif %}). <a href="/surface#delta-grid">Delta grid</a>.</p>{% endif %}
+    {% set rg = f.ridge or {} %}
+    <p class="note" id="fit-constraints">{% if f.active_constraints %}On a bound: {{ f.active_constraints|join('; ') }}. The other {{ f.effective_dof }} parameters are interior, fitted given that bound{% if rg.moves %}, and κ is not pinned by the data either: it moves with the σ cap along a κ–σ ridge (σ profile: κ {{ rg.kappa_lo|fmt('.1f') }} at σ ≤ {{ rg.cap_lo|fmt('g') }}, {{ rg.kappa_fit|fmt('.1f') }} at the fit's cap, {{ rg.kappa_top|fmt('.1f') }} at σ ≤ {{ rg.cap_top|fmt('g') }}){% if rg.kappa_rse is not none %}; κ's curvature SE is {{ (rg.kappa_rse * 100)|fmt('.0f') }}%{% endif %}{% endif %}.{% else %}No parameter on a bound.{% endif %} Feller {{ f.feller_state|fmt }} (margin {{ f.feller_margin|signed('.2f') }}; diagnostic, not imposed).{% if f.free_sigma %}{% set fs = f.free_sigma %} <span id="free-sigma">{% if fs.sigma_max is not none and fs.kappa_max is not none %}Refitted in a wider box (σ ≤ {{ fs.sigma_max|fmt('g') }}, κ ≤ {{ fs.kappa_max|fmt('g') }}; production has κ ≤ {{ fs.kappa_box|fmt('g') }}){% else %}Refitted without the σ cap{% endif %}, it goes to σ {{ fs.sigma|fmt('.2f') }}, κ {{ fs.kappa|fmt('.1f') }}{% if fs.loss_rel is not none %}, loss {{ (fs.loss_rel * 100)|signed('.1f') }}%{% endif %}, out-of-sample RMSE {{ fs.oos_cap|fmt('.2f') }} → {{ fs.oos|fmt('.2f') }} vol pts.</span>{% endif %} <a href="/calibration">Calibration page</a>.</p>
+  {% endcall %}
+
+  {% call m.panel('state-pipeline', 'Pipeline · what is stored', 's6', 'build ' ~ (chrome.build.short or 'unknown'), chain=('parts' if (d.pipeline or {}).captures else 'none')) %}
+    {% set pl = d.pipeline %}
+    {% if pl %}
+    <div class="tbl-wrap" tabindex="0" role="region" aria-label="Pipeline state (scrollable)">
+    <table class="tbl dense" id="pipeline">
+      <caption class="sr-only">What the repository has stored, and which records the scheduled job wrote</caption>
+      <tbody>
+        <tr data-chain="{{ 'parts' if pl.captures else 'none' }}"><th scope="row">Cboe option books</th><td>{% for c in pl.captures %}{% set last_und = loop.last %}<span class="nowrap">{{ c.underlying }} {{ c.session }}:</span> {% for b in c.books %}{% set bk = 'book:' ~ (b.file|replace('.json', '')) %}<span data-chain="{{ bk }}">{{ b.rows|fmt(',') }} lines ({{ b.two_sided_rows|fmt(',') }} two-sided, {{ b.expiries|fmt }} expiries), {{ key_cell(bk) }}{% if b.book_state == 'gth' %} (overnight book){% elif b.book_state == 'closing' %} (closing book){% endif %}</span>{{ ' and ' if not loop.last else '' }}{% endfor %}{{ '; ' if not last_und else '' }}{% else %}none stored yet{% endfor %}</td></tr>
+        <tr data-chain="none"><th scope="row">Accepted joint fits</th><td>{{ pl.fits|fmt }} (model_version 2), newest {{ pl.fits_newest|fmt }}</td></tr>
+        <tr data-chain="none"><th scope="row">Surface reports</th><td>{{ pl.surface_sessions|length }} sessions{% if pl.surface_sessions %}, {{ pl.surface_sessions[0] }} → {{ pl.surface_sessions[-1] }}{% endif %}</td></tr>
+        <tr data-chain="none"><th scope="row">Calibration diagnostics</th><td>{{ pl.diag_sessions|length }} sessions (σ profile, identifiability, rough Heston)</td></tr>
+        <tr data-chain="none"><th scope="row">Forward ledger</th><td>{% if pl.forward and pl.forward.state == 'ok' %}{{ pl.forward.n|plural('session') }}, {{ pl.forward.first }} → {{ pl.forward.last }}{% else %}{{ pl.forward_pending }}{% endif %}</td></tr>
+        {% if pl.deploys %}<tr id="deploy-streak" data-chain="none"><th scope="row">Deployed (gh-pages)</th><td>{{ pl.deploys.streak|plural('consecutive NYSE session') }}, {{ pl.deploys.first }} → {{ pl.deploys.through }}</td></tr>{% endif %}
+        <tr data-chain="none"><th scope="row">Backtest window</th><td>ends {{ chrome.sources|selectattr('short', 'equalto', 'BACKTEST')|map(attribute='date')|first|fmt }}, fixed (mark-to-model)</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="note">What the repository holds, whoever wrote it: a record does not say whether the scheduled job or a manual run of the job's code produced it (the git history does). Each input's as-of date and age in NYSE sessions is in the status bar and in the table at the foot of every page. Research prototypes (the ML regime classifier, the NN pricer, the Quintic OU) are on the <a href="research.html#research-classifier">Research</a> and <a href="calibration.html#quintic">Calibration</a> pages; none feeds a number on this page; the findings above cite one prototype's accuracy, as a negative result.</p>
+    {% else %}
+    <p class="note">Pipeline state unavailable: see the error above.</p>
+    {% endif %}
+  {% endcall %}
+</div>
+{% endblock %}
